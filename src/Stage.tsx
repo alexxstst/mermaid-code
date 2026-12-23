@@ -1,6 +1,13 @@
-import { useEffect, useRef, useState, useMemo, type PointerEvent, type ReactNode } from 'react';
 import {
-  Check,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useMemo,
+  type PointerEvent,
+  type ReactNode
+} from 'react';
+import {
   Circle,
   Diamond,
   Maximize,
@@ -8,13 +15,14 @@ import {
   MousePointer2,
   MoveUpRight,
   Plus,
-  RectangleHorizontal,
-  Trash2,
-  X
+  RectangleHorizontal
 } from 'lucide-react';
 import {
   bounds,
-  path,
+  linkPath,
+  putLink,
+  type Endpoint,
+  type Link,
   remove,
   serialize,
   size,
@@ -24,6 +32,7 @@ import {
   type Selection,
   type Block
 } from './graph';
+import { Inspector } from './Inspector';
 import type { Text } from './locale';
 
 type Tool = Shape | 'link' | 'select';
@@ -158,6 +167,7 @@ type Props = {
   onSelect: (id?: string) => void;
 };
 type Drag = { point: Point; start: Point; node?: string };
+type Stroke = { pointer: number; point: Point; fixed: Endpoint; side: 'from' | 'to'; original?: Link };
 type View = { x: number; y: number; scale: number };
 const clamp = (zoom: number) => Math.min(5, Math.max(0.05, zoom));
 export function Stage({ t, dark, source, graph, onChange, onSelect }: Props) {
@@ -165,6 +175,8 @@ export function Stage({ t, dark, source, graph, onChange, onSelect }: Props) {
   const [selection, setSelection] = useState<Selection>();
   const [drag, setDrag] = useState<Drag>();
   const [moving, setMoving] = useState<Block>();
+  const stroke = useRef<Stroke | null>(null);
+  const [ghost, setGhost] = useState<Link>();
   const [view, setView] = useState<View>();
   const [area, setArea] = useState({ w: 800, h: 600 });
   const [image, setImage] = useState<{ svg: string; w: number; h: number }>();
@@ -179,6 +191,7 @@ export function Stage({ t, dark, source, graph, onChange, onSelect }: Props) {
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
+    cancelGesture();
     setSelection(undefined);
     onSelect();
     setTool('select');
@@ -217,6 +230,26 @@ export function Stage({ t, dark, source, graph, onChange, onSelect }: Props) {
   const selected =
     selection?.kind === 'node' ? graph?.nodes.find((n) => n.id === selection.id) : undefined;
   const edge = selection?.kind === 'edge' ? graph?.edges[selection.index] : undefined;
+  // Не меняем систему координат при открытии панели. Сдвигаем вид только
+  // когда сама панель закрыла выбранный объект, после отпускания мыши.
+  useLayoutEffect(() => {
+    if (tool !== 'select' || drag || !graph || (!edge && !selected)) return;
+    const panel = canvas.current?.parentElement?.querySelector<HTMLElement>('.inspector');
+    if (!panel) return;
+    const right = panel.offsetLeft - 14;
+    const endpoints = edge ? linkPath(edge, graph.nodes) : null;
+    const leftX = selected
+      ? selected.x - size(selected).w / 2
+      : Math.min(endpoints!.start.x, endpoints!.end.x);
+    const rightX = selected
+      ? selected.x + size(selected).w / 2
+      : Math.max(endpoints!.start.x, endpoints!.end.x);
+    const over = offset.x + rightX * v.scale - right;
+    if (over > 1) {
+      const scale = clamp(Math.min(v.scale, (right - 12) / Math.max(1, rightX - leftX)));
+      setView({ ...v, x: rightX + (area.w / 2 - right) / scale, scale });
+    }
+  }, [selection, tool, area.w, drag?.node, selected?.x, selected?.shape]);
   function choose(s?: Selection) {
     setSelection(s);
     onSelect(s?.kind === 'node' ? s.id : undefined);
@@ -229,7 +262,7 @@ export function Stage({ t, dark, source, graph, onChange, onSelect }: Props) {
     onChange(serialize(g));
   }
   function drop() {
-    if (selection) commit((g) => remove(g, selection));
+    if (selection && (selected || edge)) commit((g) => remove(g, selection));
     choose();
   }
   useEffect(() => {
@@ -237,34 +270,76 @@ export function Stage({ t, dark, source, graph, onChange, onSelect }: Props) {
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement ||
         document.querySelector('dialog[open]')
       )
         return;
       if (e.key === 'Escape') {
+        cancelGesture();
         choose();
         setTool('select');
       }
-      if (e.key === 'Delete') drop();
+      if (e.key === 'Delete' && !stroke.current) drop();
     }
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   });
+  function updateLink(link: Link, index?: number) {
+    if (!graph || link.from === link.to) return;
+    if (
+      index === undefined &&
+      typeof link.from === 'string' &&
+      typeof link.to === 'string' &&
+      graph.edges.some((e) => e.from === link.from && e.to === link.to)
+    )
+      return;
+    commit((g) => {
+      const at = putLink(g, link, index);
+      choose({ kind: 'edge', index: at });
+    });
+  }
+  function cancelGesture() {
+    stroke.current = null;
+    setGhost(undefined);
+    setDrag(undefined);
+    setMoving(undefined);
+  }
+  function endpoint(e: PointerEvent<HTMLDivElement>): Endpoint {
+    // Захват указателя меняет e.target. Находим реальный блок под курсором.
+    const element = document.elementFromPoint(e.clientX, e.clientY);
+    const id = element?.closest('[data-node]')?.getAttribute('data-node');
+    if (id && e.currentTarget.contains(element) && graph?.nodes.some((n) => n.id === id)) return id;
+    const rect = e.currentTarget.getBoundingClientRect();
+    return {
+      x: Math.round((e.clientX - rect.left - offset.x) / v.scale),
+      y: Math.round((e.clientY - rect.top - offset.y) / v.scale)
+    };
+  }
+  function arrowAt(e: PointerEvent<HTMLDivElement>, s: Stroke) {
+    if (Math.hypot(e.clientX - s.point.x, e.clientY - s.point.y) < 5) return;
+    const point = endpoint(e);
+    if (point === s.fixed) return;
+    const [from, to] = s.side === 'to' ? [s.fixed, point] : [point, s.fixed];
+    return { arrow: '-->', label: '', ...s.original, from, to };
+  }
   function down(e: PointerEvent<HTMLDivElement>) {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || !e.isPrimary || stroke.current) return;
     const point = { x: e.clientX, y: e.clientY },
       target = e.target as Element;
     const id = target.closest('[data-node]')?.getAttribute('data-node');
     const index = target.closest('[data-link]')?.getAttribute('data-link');
-    if (graph && id) {
-      if (tool === 'link' && selected && id !== selected.id) {
-        if (!graph.edges.some((a) => a.from === selected.id && a.to === id))
-          commit((g) => g.edges.push({ from: selected.id, to: id, arrow: '-->', label: '' }));
-        setTool('select');
-        choose();
-        return;
-      }
-      choose({ kind: 'node', id });
-      if (tool === 'link') return;
+    const side = target.getAttribute('data-handle');
+    if (graph && edge && (side === 'from' || side === 'to')) {
+      stroke.current = {
+        pointer: e.pointerId,
+        point,
+        side,
+        fixed: edge[side === 'from' ? 'to' : 'from'],
+        original: edge
+      };
+    } else if (graph && tool === 'link') {
+      stroke.current = { pointer: e.pointerId, point, side: 'to', fixed: id || endpoint(e) };
+    } else if (graph && id) {
       const n = graph.nodes.find((n) => n.id === id)!;
       setDrag({ point, start: { x: n.x, y: n.y }, node: id });
     } else if (graph && index != null) {
@@ -296,7 +371,11 @@ export function Stage({ t, dark, source, graph, onChange, onSelect }: Props) {
     e.currentTarget.setPointerCapture(e.pointerId);
   }
   function move(e: PointerEvent<HTMLDivElement>) {
-    if (!drag) return;
+    if (stroke.current) {
+      if (e.pointerId === stroke.current.pointer) setGhost(arrowAt(e, stroke.current));
+      return;
+    }
+    if (!drag || !e.isPrimary) return;
     const dx = (e.clientX - drag.point.x) / v.scale,
       dy = (e.clientY - drag.point.y) / v.scale;
     if (drag.node && graph) {
@@ -304,8 +383,29 @@ export function Stage({ t, dark, source, graph, onChange, onSelect }: Props) {
       if (n) setMoving({ ...n, x: drag.start.x + dx, y: drag.start.y + dy });
     } else setView({ ...v, x: drag.start.x - dx, y: drag.start.y - dy });
   }
-  function up() {
-    if (moving && drag)
+  function up(e: PointerEvent<HTMLDivElement>) {
+    if (!e.isPrimary) return;
+    const s = stroke.current;
+    if (s && graph) {
+      if (s.pointer !== e.pointerId) return;
+      const next = arrowAt(e, s);
+      const click = Math.hypot(e.clientX - s.point.x, e.clientY - s.point.y) < 5;
+      if (next) {
+        updateLink(next, s.original && selection?.kind === 'edge' ? selection.index : undefined);
+        setTool('select');
+      } else if (click && !s.original) {
+        if (typeof s.fixed === 'string') {
+          if (selected && selected.id !== s.fixed) {
+            updateLink({ from: selected.id, to: s.fixed, arrow: '-->', label: '' });
+            setTool('select');
+          } else choose({ kind: 'node', id: s.fixed });
+        } else choose();
+      }
+      cancelGesture();
+      return;
+    }
+    if (drag?.node) choose({ kind: 'node', id: drag.node });
+    if (moving && drag && graph?.nodes.some((n) => n.id === moving.id))
       commit((g) =>
         Object.assign(
           g.nodes.find((n) => n.id === moving.id)!,
@@ -315,7 +415,7 @@ export function Stage({ t, dark, source, graph, onChange, onSelect }: Props) {
     setMoving(undefined);
     setDrag(undefined);
   }
-  const zoom = (factor: number) => setView({ ...v, scale: clamp(v.scale * factor) });
+  const zoom = (factor: number) => !stroke.current && setView({ ...v, scale: clamp(v.scale * factor) });
   const line = dark ? '#b9b1a3' : '#837e71';
   const text = dark ? '#f7f3e7' : '#302d26';
   return (
@@ -326,10 +426,8 @@ export function Stage({ t, dark, source, graph, onChange, onSelect }: Props) {
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
-        onPointerCancel={() => {
-          setDrag(undefined);
-          setMoving(undefined);
-        }}
+        onPointerCancel={cancelGesture}
+        onLostPointerCapture={cancelGesture}
         onWheel={(e) => zoom(e.deltaY > 0 ? 0.9 : 1.1)}
         onDoubleClick={() => field.current?.select()}
       >
@@ -357,9 +455,7 @@ export function Stage({ t, dark, source, graph, onChange, onSelect }: Props) {
                 </marker>
               </defs>
               {graph.edges.map((a, i) => {
-                const start = display.find((n) => n.id === a.from)!,
-                  end = display.find((n) => n.id === a.to)!;
-                const p = path(start, end);
+                const p = linkPath(a, display);
                 const lw = 22 + a.label.length * 8;
                 return (
                   <g key={i} data-link={i} className={a === edge ? 'selected' : ''}>
@@ -400,6 +496,38 @@ export function Stage({ t, dark, source, graph, onChange, onSelect }: Props) {
                   <BlockView n={n} dark={dark} />
                 </g>
               ))}
+              {edge &&
+                tool === 'select' &&
+                !ghost &&
+                (['from', 'to'] as const).map((side) => {
+                  const p = linkPath(edge, display)[side === 'from' ? 'start' : 'end'];
+                  return (
+                    <circle
+                      key={side}
+                      data-overlay=""
+                      data-handle={side}
+                      cx={p.x}
+                      cy={p.y}
+                      r={5 / v.scale}
+                      strokeWidth={1.6 / v.scale}
+                    />
+                  );
+                })}
+              {ghost &&
+                [ghost.from, ghost.to].every(
+                  (end) => typeof end !== 'string' || display.some((n) => n.id === end)
+                ) && (
+                  <g data-overlay="" pointerEvents="none">
+                    <path
+                      d={linkPath(ghost, display).d}
+                      fill="none"
+                      stroke="var(--clay)"
+                      strokeWidth={2 / v.scale}
+                      strokeDasharray={6 / v.scale}
+                      markerEnd={ghost.arrow === '---' ? undefined : 'url(#arrow)'}
+                    />
+                  </g>
+                )}
             </svg>
           ) : (
             image && <div dangerouslySetInnerHTML={{ __html: image.svg }} />
@@ -420,60 +548,29 @@ export function Stage({ t, dark, source, graph, onChange, onSelect }: Props) {
       ) : (
         !image && <p className="hint">{t.loading}</p>
       )}
-      {graph && (tool !== 'select' || !graph.nodes.length) && (
+      {graph && !ghost && (tool !== 'select' || (!graph.nodes.length && !graph.edges.length)) && (
         <p className="hint">{tool === 'link' ? t.choose : tool === 'select' ? t.tip : t.place}</p>
       )}
-      {(selected || edge) && tool === 'select' && (
-        <form
-          key={JSON.stringify([selection, selected?.label, edge?.label])}
-          className="inspector float"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const label = field.current!.value.trim();
-            if (selection)
-              commit((g) => {
-                if (selection.kind === 'node' && label)
-                  g.nodes.find((n) => n.id === selection.id)!.label = label;
-                if (selection.kind === 'edge') g.edges[selection.index].label = label;
-              });
-            choose();
-          }}
-        >
-          <input
-            aria-label={t.rename}
-            placeholder={t.rename}
-            ref={field}
-            maxLength={128}
-            defaultValue={selected?.label ?? edge?.label}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') choose();
-            }}
-          />
-          <button className="icon" title={t.apply}>
-            <Check />
-          </button>
-          {selected &&
-            colors.map((c, i) => (
-              <button
-                type="button"
-                key={c}
-                className="swatch"
-                aria-label={t.color + ' ' + i}
-                style={{ background: c }}
-                onClick={() =>
-                  commit((g) => {
-                    g.nodes.find((n) => n.id === selected.id)!.color = i;
-                  })
+      {graph && tool === 'select' && selection && (selected || edge) && (
+        <Inspector
+          t={t}
+          labelRef={field}
+          nodes={graph.nodes}
+          onClose={() => choose()}
+          onDelete={drop}
+          active={
+            selection.kind === 'node'
+              ? {
+                  kind: 'node',
+                  value: selected!,
+                  update: (node) =>
+                    commit((g) => {
+                      g.nodes[g.nodes.findIndex((n) => n.id === selection.id)] = node;
+                    })
                 }
-              />
-            ))}
-          <IconButton title={t.remove} action={drop}>
-            <Trash2 />
-          </IconButton>
-          <IconButton title={t.close} action={() => choose()}>
-            <X />
-          </IconButton>
-        </form>
+              : { kind: 'edge', value: edge!, update: (link) => updateLink(link, selection.index) }
+          }
+        />
       )}
       <div className="zoom float">
         <IconButton title={t.zoomOut} action={() => zoom(0.8)}>
@@ -484,7 +581,13 @@ export function Stage({ t, dark, source, graph, onChange, onSelect }: Props) {
           <Plus />
         </IconButton>
         <i />
-        <IconButton title={t.fit} action={() => setView(undefined)}>
+        <IconButton
+          title={t.fit}
+          action={() => {
+            choose();
+            setView(undefined);
+          }}
+        >
           <Maximize />
         </IconButton>
       </div>

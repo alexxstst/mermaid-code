@@ -48,6 +48,15 @@ function Example({ dark = false, source = templates(t).flow }: { dark?: boolean;
   );
 }
 export const Drawing: Story = { render: () => <Example /> };
+export const Arrows: Story = {
+  render: () => (
+    <Example
+      source={
+        'flowchart LR\n  A["Заявка"] --> B["Ответ"]\n  %% mc-arrow {"from":{"x":120,"y":145},"to":"B","label":"Вход","arrow":"-.->"}\n  %% mc-arrow {"from":{"x":-70,"y":210},"to":{"x":320,"y":210},"label":"Свободная стрелка","arrow":"-->"}'
+      }
+    />
+  )
+};
 export const Night: Story = { render: () => <Example dark /> };
 export const Sequence: Story = { render: () => <Example source={templates(t).seq} /> };
 export const ParseError: Story = {

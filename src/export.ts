@@ -1,7 +1,7 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { save } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
-import { bounds, size, type Graph } from './graph';
+import { bounds, size, type Graph, type Endpoint } from './graph';
 import type { Text } from './locale';
 
 export async function output(name: string, blob: Blob, ext: string, path?: string) {
@@ -39,12 +39,15 @@ export async function exportDiagram(
       const { w, h } = size(n);
       return { ...n, w, h, x: n.x - w / 2 - b.x, y: n.y - h / 2 - b.y };
     });
-    return text(await invoke<string>('export_drawio', { diagram: { nodes, edges: g.edges } }));
+    const local = (p: Endpoint) => (typeof p === 'string' ? p : { x: p.x - b.x, y: p.y - b.y });
+    const edges = g.edges.map((e) => ({ ...e, from: local(e.from), to: local(e.to) }));
+    return text(await invoke<string>('export_drawio', { diagram: { nodes, edges } }));
   }
   const svg = document.querySelector<SVGSVGElement>('.art svg')?.cloneNode(true) as
     SVGSVGElement | undefined;
   if (!svg) throw Error(t.loading);
   svg.querySelectorAll('.selected').forEach((e) => e.removeAttribute('class'));
+  svg.querySelectorAll('[data-overlay]').forEach((e) => e.remove());
   svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
   svg.style.backgroundColor = dark ? '#292824' : '#fffefa';
   const blob = new Blob([new XMLSerializer().serializeToString(svg)], {

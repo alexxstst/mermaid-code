@@ -534,33 +534,127 @@ kbd {
 .zoom i {
   margin: 0 2px;
 }
-.inspector {
-  left: 15px;
-  bottom: 15px;
-  padding: 6px;
-  max-width: calc(100% - 30px);
+
+.art [data-handle] {
+  fill: var(--sheet);
+  stroke: var(--clay);
+  cursor: crosshair;
 }
-.inspector input,
+.inspector {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  max-height: calc(100% - 28px);
+  width: 225px;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 12px 15px 15px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--sheet);
+  box-shadow: var(--shadow);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 13px;
+  color: var(--muted);
+  font-size: 12px;
+  z-index: 3;
+}
+.inspector .row {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+  gap: 8px;
+}
+.inspector .row span {
+  max-width: 85px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.inspector .row strong {
+  font-weight: 600;
+  color: var(--ink);
+  font-size: 14px;
+}
+.app .inspector .icon {
+  width: 24px;
+  min-height: 24px;
+  height: 24px;
+}
+.app .inspector input,
+.inspector select,
 dialog textarea {
   background: var(--sheet);
-  padding: 6px;
+  padding: 7px 8px;
   border: 1px solid var(--line);
+  color: var(--ink);
   border-radius: 7px;
-  width: 162px;
-  min-width: 60px;
+  font: inherit;
+  width: 100%;
+  min-width: 0;
+}
+.app .inspector input,
+.inspector select {
+  display: block;
+  margin-top: 5px;
+  font-size: 13px;
+}
+.inspector select:focus {
+  outline: 2px solid var(--clay);
+}
+.inspector .palette,
+.coordinates {
+  display: flex;
+  gap: 10px;
+  margin-top: 7px;
+}
+.coordinates label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.app .coordinates input {
+  margin-top: 0;
+  font-variant-numeric: tabular-nums;
+  padding-inline: 5px;
+}
+.inspector .palette {
+  gap: 16px;
+  padding: 3px;
 }
 .app .swatch {
   flex-shrink: 0;
-  width: 17px;
-  min-height: 17px;
-  height: 17px;
+  width: 22px;
+  min-height: 22px;
+  height: 22px;
   border-radius: 50%;
   padding: 0;
-  margin: 0 2px;
 }
-.swatch:hover {
-  outline: 2px solid var(--muted);
-  outline-offset: 1px;
+.swatch:hover,
+.swatch[aria-pressed='true'] {
+  outline: 1.6px solid var(--ink);
+  outline-offset: 2px;
+}
+.app .inspector .reverse {
+  background: var(--soft);
+  color: var(--ink);
+}
+.app .inspector .remove {
+  color: var(--clay);
+  border: 1px solid var(--line);
+}
+.app .inspector .remove:hover {
+  background: var(--pale);
+}
+.stage:has(.inspector) .zoom {
+  right: 252px;
+}
+@container (min-width:551px) and (max-width:760px) {
+  .stage:has(.inspector) .tools {
+    left: calc(50% - 126px);
+  }
 }
 .hint,
 .stage pre {
@@ -633,9 +727,19 @@ dialog label {
 .app input[type='checkbox'] {
   accent-color: var(--clay);
 }
-@container (max-width:610px) {
+@container (max-width:550px) {
   .inspector {
-    bottom: 65px;
+    width: min(210px, 65%);
+    top: 65px;
+    max-height: calc(100% - 130px);
+    right: 6px;
+    padding: 10px;
+  }
+  .stage:has(.inspector) .zoom {
+    right: 6px;
+  }
+  .inspector .palette {
+    gap: 10px;
   }
 }
 .board {
@@ -707,8 +811,5 @@ dialog label {
     z-index: 3;
     height: 50vh;
     max-width: none;
-  }
-  .inspector {
-    bottom: 65px;
   }
 }
