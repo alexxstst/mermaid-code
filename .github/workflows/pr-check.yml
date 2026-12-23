@@ -16,7 +16,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     env:
-      HUSKY: 0 # skip git-hook install during `pnpm install` in CI
+      STORYBOOK_DISABLE_TELEMETRY: 1
     steps:
       - uses: actions/checkout@v7
 
@@ -35,3 +35,5 @@ jobs:
 
       - name: Unit tests
         run: pnpm test
+
+      - run: pnpm lint && pnpm build-storybook

@@ -24,15 +24,15 @@ jobs:
             target: x86_64-pc-windows-msvc
             name: windows
             args: --target x86_64-pc-windows-msvc --bundles nsis --verbose
-          - os: ubuntu-22.04
+          - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             name: linux
-            args: --target x86_64-unknown-linux-gnu --bundles deb,rpm --verbose
+            args: --target x86_64-unknown-linux-gnu --bundles deb,rpm,appimage --verbose
 
     runs-on: ${{ matrix.os }}
 
     env:
-      HUSKY: 0 # skip git-hook install during `pnpm install` in CI
+      STORYBOOK_DISABLE_TELEMETRY: 1
 
     steps:
       - uses: actions/checkout@v7
@@ -49,32 +49,18 @@ jobs:
           targets: ${{ matrix.target }}
 
       - name: Install Linux dependencies
-        if: matrix.os == 'ubuntu-22.04'
+        if: matrix.os == 'ubuntu-24.04'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev libssl-dev libgtk-3-dev pkg-config libfuse2 squashfs-tools
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev libssl-dev libgtk-3-dev pkg-config libfuse2t64 squashfs-tools rpm libglib2.0-bin
 
       - run: pnpm install --frozen-lockfile
 
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.5.0
+      - name: Check frontend
+        run: pnpm check && pnpm test
 
-      - name: Build MCP server binary
-        shell: bash
-        run: |
-          cd mcp-server && bun ci
-          TARGET="${{ matrix.target }}"
-          mkdir -p ../src-tauri/binaries
-          if [[ "$TARGET" == "x86_64-apple-darwin" ]]; then
-            bun build --compile --trim --target=bun-darwin-x64 src/index.ts --outfile ../src-tauri/binaries/mermaid-code-mcp-x86_64-apple-darwin
-          elif [[ "$TARGET" == "aarch64-apple-darwin" ]]; then
-            bun build --compile --trim --target=bun-darwin-arm64 src/index.ts --outfile ../src-tauri/binaries/mermaid-code-mcp-aarch64-apple-darwin
-          elif [[ "$TARGET" == "x86_64-pc-windows-msvc" ]]; then
-            bun build --compile --trim --target=bun-windows-x64 src/index.ts --outfile ../src-tauri/binaries/mermaid-code-mcp-x86_64-pc-windows-msvc.exe
-          elif [[ "$TARGET" == "x86_64-unknown-linux-gnu" ]]; then
-            bun build --compile --trim --target=bun-linux-x64 src/index.ts --outfile ../src-tauri/binaries/mermaid-code-mcp-x86_64-unknown-linux-gnu
-          fi
+      - name: Test native code
+        run: cargo test --locked --lib --manifest-path src-tauri/Cargo.toml
 
       - name: Build Tauri app
         uses: tauri-apps/tauri-action@v1

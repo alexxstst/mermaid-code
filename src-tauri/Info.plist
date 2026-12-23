@@ -6,7 +6,7 @@
   <array>
     <dict>
       <key>UTTypeIdentifier</key>
-      <string>com.m8524769.mermaid-diagram</string>
+      <string>com.alexxstst.mermaid-diagram</string>
       <key>UTTypeDescription</key>
       <string>Mermaid Diagram</string>
       <key>UTTypeConformsTo</key>
@@ -39,7 +39,7 @@
       <string>Owner</string>
       <key>LSItemContentTypes</key>
       <array>
-        <string>com.m8524769.mermaid-diagram</string>
+        <string>com.alexxstst.mermaid-diagram</string>
       </array>
     </dict>
   </array>

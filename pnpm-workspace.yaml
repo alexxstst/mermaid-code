@@ -3,7 +3,14 @@ minimumReleaseAge: 1440
 minimumReleaseAgeExclude:
   - mermaid
   - '@mermaid-js/*'
+  - 'marked@18.4.4'
+  - '@storybook/builder-vite@11.1.0'
+  - '@storybook/react-vite@11.1.0'
+  - '@storybook/react@11.1.0'
+  - '@vitejs/plugin-react@6.4.0'
+  - 'lucide-react@1.95.0'
+  - 'storybook@11.1.0'
 overrides:
-  dompurify: ^3.5.1
-patchedDependencies:
-  monaco-vim@0.4.4: patches/monaco-vim@0.4.4.patch
+  dompurify: ^3.5.2
+allowBuilds:
+  esbuild: true

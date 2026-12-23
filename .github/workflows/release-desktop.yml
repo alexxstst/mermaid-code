@@ -27,6 +27,16 @@ jobs:
           script: |
             const tagName = context.ref.replace('refs/tags/', '');
             const isPrerelease = tagName.includes('-');
+            // Publishing a locally built release can also create the tag.
+            const existing = await github.rest.repos.getReleaseByTag({
+              ...context.repo, tag: tagName
+            }).catch(error => {
+              if (error.status !== 404) throw error;
+            });
+            if (existing) {
+              core.info('Release already exists');
+              return;
+            }
             const { data: release } = await github.rest.repos.createRelease({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -40,6 +50,7 @@ jobs:
 
   build:
     needs: create-release
+    if: needs.create-release.outputs.release-id != ''
     strategy:
       fail-fast: false
       matrix:
@@ -53,14 +64,14 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             args: --target x86_64-pc-windows-msvc
-          - os: ubuntu-22.04
+          - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
-            args: --target x86_64-unknown-linux-gnu --bundles deb,rpm
+            args: --target x86_64-unknown-linux-gnu --bundles deb,rpm,appimage
 
     runs-on: ${{ matrix.os }}
 
     env:
-      HUSKY: 0 # skip git-hook install during `pnpm install` in CI
+      STORYBOOK_DISABLE_TELEMETRY: 1
 
     steps:
       - uses: actions/checkout@v7
@@ -77,32 +88,18 @@ jobs:
           targets: ${{ matrix.target }}
 
       - name: Install Linux dependencies
-        if: matrix.os == 'ubuntu-22.04'
+        if: matrix.os == 'ubuntu-24.04'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev libssl-dev libgtk-3-dev pkg-config libfuse2 squashfs-tools
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev libssl-dev libgtk-3-dev pkg-config libfuse2t64 squashfs-tools rpm libglib2.0-bin
 
       - run: pnpm install --frozen-lockfile
 
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.5.0
+      - name: Check frontend
+        run: pnpm check && pnpm test
 
-      - name: Build MCP server binary
-        shell: bash
-        run: |
-          cd mcp-server && bun ci
-          TARGET="${{ matrix.target }}"
-          mkdir -p ../src-tauri/binaries
-          if [[ "$TARGET" == "x86_64-apple-darwin" ]]; then
-            bun build --compile --trim --target=bun-darwin-x64 src/index.ts --outfile ../src-tauri/binaries/mermaid-code-mcp-x86_64-apple-darwin
-          elif [[ "$TARGET" == "aarch64-apple-darwin" ]]; then
-            bun build --compile --trim --target=bun-darwin-arm64 src/index.ts --outfile ../src-tauri/binaries/mermaid-code-mcp-aarch64-apple-darwin
-          elif [[ "$TARGET" == "x86_64-pc-windows-msvc" ]]; then
-            bun build --compile --trim --target=bun-windows-x64 src/index.ts --outfile ../src-tauri/binaries/mermaid-code-mcp-x86_64-pc-windows-msvc.exe
-          elif [[ "$TARGET" == "x86_64-unknown-linux-gnu" ]]; then
-            bun build --compile --trim --target=bun-linux-x64 src/index.ts --outfile ../src-tauri/binaries/mermaid-code-mcp-x86_64-unknown-linux-gnu
-          fi
+      - name: Test native code
+        run: cargo test --locked --lib --manifest-path src-tauri/Cargo.toml
 
       - name: Set version from tag
         if: startsWith(github.ref, 'refs/tags/v')
@@ -124,4 +121,6 @@ jobs:
           # WiX/MSI rejects non-numeric SemVer pre-release identifiers (e.g. -beta.1),
           # so pre-release builds on Windows only bundle NSIS; stable releases keep all targets.
           args: ${{ matrix.args }}${{ matrix.os == 'windows-latest' && startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-') && ' --bundles nsis' || '' }}
-          uploadUpdaterSignatures: false
+          uploadUpdaterJson: true
+          updaterJsonPreferNsis: true
+          uploadUpdaterSignatures: true

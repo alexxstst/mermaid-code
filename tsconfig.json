@@ -1,15 +1,18 @@
 {
-  "include": [
-    "src/**/*.d.ts",
-    "src/**/*.ts",
-    "src/**/*.svelte",
-    "static/**/*.js",
-    "static/**/*.json",
-    "tests/**/*.ts"
-  ],
   "compilerOptions": {
-    "strictNullChecks": true,
-    "types": ["$app/types", "vitest/importMeta"]
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["vite/client", "node"],
+    "strict": true,
+    "jsx": "react-jsx",
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
   },
-  "extends": "$app/tsconfig"
+  "include": ["src", "scripts", "stories", ".storybook", "vite.config.ts"]
 }
